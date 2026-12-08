@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.exe binary
+vendor/THIRD-PARTY.txt -text -whitespace
+*.dex binary
+os/guest/*.sh text eol=lf

@@ -1,0 +1,9 @@
+dist/
+.run/
+*.user
+*.pdb
+*.raw
+*.iso
+*.apk
+__pycache__/
+*.pyc
