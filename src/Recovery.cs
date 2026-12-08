@@ -8,6 +8,7 @@ sealed partial class Session {
     internal bool CanRollback {get{return Disk!=""&&IsOS&&Birth==""&&File.Exists(Rollback);}}
     internal static string FileHash(string path){using(var input=File.OpenRead(path))return Bridge.Hash(input);}
     string PreviousPath(string digest){
+        if(digest==SystemImage.R4Hash)return SavedIso+".v10r4";
         if(digest==SystemImage.R3Hash)return SavedIso+".v10r3";
         if(digest==SystemImage.R2Hash)return SavedIso+".v10r2";
         if(digest==SystemImage.InitialHash)return SavedIso+".v10";

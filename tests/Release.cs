@@ -216,7 +216,7 @@ static partial class Checks {
     }
     static void Migrate10(string initial){
         string digest=Session.FileHash(initial);
-        string suffix=digest==SystemImage.R3Hash?".v10r3":digest==SystemImage.R2Hash?".v10r2":".v10";
+        string suffix=digest==SystemImage.R4Hash?".v10r4":digest==SystemImage.R3Hash?".v10r3":digest==SystemImage.R2Hash?".v10r2":".v10";
         Bridge.Root=Path.Combine(root,"upgrade10");
         string iso=Path.Combine(Bridge.Home,"images",Session.OSName);
         Directory.CreateDirectory(Path.GetDirectoryName(iso));File.Copy(initial,iso);
@@ -231,7 +231,7 @@ static partial class Checks {
         Verify(!vm.IsOS&&vm.Options.Notify&&vm.SavedIso==iso,"prior OS image selected for upgrade");
         vm.Configure(iso,Bridge.Qemu,false);
         var updated=new Session(mock);updated.Load();
-        Verify(updated.IsOS&&updated.Disk==id&&updated.Options.Notify&&updated.CanRollback&&Session.FileHash(iso)==SystemImage.ImageHash,"upgrade to R4 real ISO and settings with unchanged mock disk ID");
+        Verify(updated.IsOS&&updated.Disk==id&&updated.Options.Notify&&updated.CanRollback&&Session.FileHash(iso)==SystemImage.ImageHash,"upgrade to R5 real ISO and settings with unchanged mock disk ID");
         Verify(Session.FileHash(iso+suffix)==digest,"retain verified prior OS backup");
         updated.UndoUpgrade();
         Verify(!updated.IsOS&&updated.Disk==id&&Session.FileHash(iso)==digest&&!File.Exists(updated.Pending),"rollback restores original ISO");

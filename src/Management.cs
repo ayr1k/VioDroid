@@ -182,7 +182,7 @@ sealed class RuntimeDetails:PanelWindow {
     internal RuntimeDetails(Session session){
         var d=session.Device;
         var body=Stack(Text("系统与恢复",23,Ink,true),
-            Gap(Box(Stack(Text(session.Disk==""?"尚未配置":session.IsOS?"VioDroid OS 1.0 R4":"需要升级系统",18,Ink,true),
+            Gap(Box(Stack(Text(session.Disk==""?"尚未配置":session.IsOS?"VioDroid OS 1.0 R5":"需要升级系统",18,Ink,true),
             Gap(Text("Violet 接口 v1   ·   本地用户会话",13,Purple),7),
             Gap(Text(d==null?"启动后检测 Android 架构和转译能力":"SDK "+d.Sdk+"   ·   "+string.Join(" / ",d.Abis),14,Muted),12),
             Gap(Text(d==null?"":d.NativeBridge?"系统声明的转译库  "+d.BridgeName:"未检测到 ARM 转译库",13,Muted),7),

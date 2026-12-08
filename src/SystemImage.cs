@@ -9,10 +9,11 @@ using System.Linq;
 // Build a QEMU direct-boot image with a new kernel ramdisk, not a host-side
 // launcher profile. Only one known base layout is accepted. Keep system.efs intact.
 static class SystemImage {
-    internal const string Release="VioDroid OS 1.0 R4";
+    internal const string Release="VioDroid OS 1.0 R5";
     internal const string BaseHash="735cb962ec6bd92b62eb82a812831a38d79a0dfdf12b7973d2d0f7ab001ba68e";
     internal const long BaseSize=2342518784L;
-    internal const string ImageHash="216043939d9f52d8219f8397ccb6b686fdaece12d674a4f9793ae28e50261c09";
+    internal const string ImageHash="35290a7c2023a242325e78a24381d8179d30e75e468d73284920c5e1583841a8";
+    internal const string R4Hash="216043939d9f52d8219f8397ccb6b686fdaece12d674a4f9793ae28e50261c09";
     internal const string R3Hash="ab1b7a3f48543633296d623f547f28661fe3a7b72266f92b79527f632e7903f6";
     internal const string R2Hash="a4fa0f82bc0296e35dfdf5843eeb85a7cd2edacb18088cd6c5b1eb8cd6754d89";
     internal const string InitialHash="dda19d8afe7e99f3583d1af579d193961e2246dd5d3261c5eb04a7705df631ba";
@@ -67,7 +68,7 @@ static class SystemImage {
     internal static void Build(Stream source,Stream dest){
         Require(source.Length==ImageSize||source.Length==BaseSize||source.Length==2351032320L||source.Length==2351034368L);
         string digest=Hash(source);
-        bool legacy=digest==LegacyHash||digest==InitialHash||digest==R2Hash||digest==R3Hash;
+        bool legacy=digest==LegacyHash||digest==InitialHash||digest==R2Hash||digest==R3Hash||digest==R4Hash;
         if(digest==ImageHash){
             source.Position=0;source.CopyTo(dest,1024*1024);return;
         }

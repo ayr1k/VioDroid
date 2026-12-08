@@ -55,11 +55,19 @@ sealed partial class Dashboard:PanelWindow {
     HashSet<string> alerts;
     internal int WindowCount {get{return windows.Count+(primary==null?0:1);}}
     internal void ReleaseDisplay(DisplayBus.Slot slot){Enqueue(()=>Work(()=>Bus.Close(slot)));}
-    internal Task SendText(DisplayBus.Slot slot,string text){
+    bool sharedThisRun;
+    internal bool CanSendText(Window owner){
+        if(session.Options.Clipboard||sharedThisRun)return true;
+        sharedThisRun=MessageBox.Show(owner,
+            "本次运行允许输入法和粘贴使用 Android 共享剪贴板吗？提交的文字可能被其他 Android 应用读取。只会在你粘贴时读取 Windows 剪贴板。\n\n可在环境设置中长期启用「文本互通」。",
+            "VioDroid · 文本输入",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+        return sharedThisRun;
+    }
+    internal Task PastePrimary(string text,Func<bool> active){
         return Work(()=>{
-            if(slot==null||slot.Released)throw new IOException("窗口已关闭。");
-            session.SendText(text);
-            Bus.Input(slot,true,0,279,0);Bus.Input(slot,true,1,279,0);
+            if(!active())return;
+            session.WriteClipboard(text);
+            if(active())session.PastePrimary();
         });
     }
     async void Observe(){
@@ -107,7 +115,7 @@ sealed partial class Dashboard:PanelWindow {
         var search=Row(Text("搜索",13,Muted),Gap(filter,0,8),Gap(refresh,0,10));
         var title=Gap(Pair(Text("我的应用",21,Ink,true),search),23,0,0,15);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
         var footer=Gap(Pair(Row(Button("系统与恢复",()=>Enqueue(SystemPanel)),Gap(loginSwitch,0,20)),
-            Text("VioDroid OS 1.0 R4   /   Android 13",12,Muted)),15);
+            Text("VioDroid OS 1.0 R5   /   Android 13",12,Muted)),15);
         DockPanel.SetDock(footer,Dock.Bottom);page.Children.Add(footer);
         page.Children.Add(new ScrollViewer{Content=shelf,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         content.Children.Add(Gap(page,24,28,28,19));Content=Box(content,Bg,0,0);
@@ -301,7 +309,7 @@ sealed partial class Dashboard:PanelWindow {
         if(dialog.ShowDialog()!=true)return;
         string path=dialog.Iso,exe=dialog.Qemu;bool nat=dialog.Net;
         var features=dialog.Features;
-        note.Text="正在校验镜像并生成 VioDroid OS 1.0 R4…";
+        note.Text="正在校验镜像并生成 VioDroid OS 1.0 R5…";
         await Work(()=>session.Configure(path,exe,nat,features));
         if(run){
             if(pending!=null)await Install(pending);else await Sync();

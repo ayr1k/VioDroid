@@ -38,7 +38,7 @@ class Code:
         args=sum(2 if x in ('J','D') else 1 for x in proto[1:])+(kind!='static')
         assert len(regs)==args and all(0<=x<self.regs for x in regs),(name,regs,args)
         self.out=max(self.out,args)
-        op={'virtual':0x6e,'direct':0x70,'static':0x71}[kind]
+        op={'virtual':0x6e,'direct':0x70,'static':0x71,'interface':0x72}[kind]
         if args<=5:
             a,b,c,d,e=(list(regs)+[0]*5)[:5]
             self.emit(op|args<<12|e<<8);self.ref('method',key);self.emit(a|b<<4|c<<8|d<<12)

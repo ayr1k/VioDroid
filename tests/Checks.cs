@@ -264,7 +264,7 @@ static partial class Checks {
             for(int i=0;i<5;i++)Ipc();
 #if MANAGED
             string previous=args.Length==3?Session.FileHash(args[2]):"";
-            bool initial=previous==SystemImage.InitialHash||previous==SystemImage.R2Hash||previous==SystemImage.R3Hash;
+            bool initial=previous==SystemImage.InitialHash||previous==SystemImage.R2Hash||previous==SystemImage.R3Hash||previous==SystemImage.R4Hash;
             Journal(args.Length==3&&!initial?args[2]:null);
             if(initial)Migrate10(args[2]);
 #else

@@ -82,3 +82,11 @@ for name,w in methods():
 assert seen=={'ctor','empty','image','duration','await','valid','readback','format'},seen
 print('PASS SurfaceImage returns empty SyncFence for fd=-1. Both isValid() and await(Duration) return false with native pointer 0.')
 print('PASS format 5 is absent from direct plane switch, PRIVATE supported, per-Surface HWUI readback present.')
+
+targets=['Landroid/view/KeyEvent;','Landroid/content/IClipboard$Stub$Proxy;','Landroid/hardware/input/InputManager;','Landroid/widget/TextView;']
+api=dict(methods())
+assert 'Landroid/view/KeyEvent;.<init>(JJIIIIIIII)V' in api
+assert 'Landroid/content/IClipboard$Stub$Proxy;.setPrimaryClip(Landroid/content/ClipData;Ljava/lang/String;Ljava/lang/String;I)V' in api
+assert 'Landroid/hardware/input/InputManager;.injectInputEvent(Landroid/view/InputEvent;I)Z' in api
+assert 279 in api['Landroid/widget/TextView;.doKeyDown(ILandroid/view/KeyEvent;Landroid/view/KeyEvent;)I']
+print('PASS Android 13 timed keyboard, clipboard binder and TextView paste key in shipped framework')

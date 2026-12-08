@@ -45,7 +45,7 @@ def reply(c,port,n):
 def inject(c,event,display):
     call(c,EVENT,'setDisplayId',(V,I),[event,display])
     static(c,INPUT,'getInstance',(INPUT,),[],0)
-    c.const(1,0);call(c,INPUT,'injectInputEvent',(Z,EVENT,I),[0,event,1],2)
+    c.const(1,2);call(c,INPUT,'injectInputEvent',(Z,EVENT,I),[0,event,1],2)
     ret(c,2)
 
 # create or resize. Parameters start at v9. Keep the device alive on resize.
@@ -225,9 +225,39 @@ call(c,EVENT,'setDisplayId',(V,I),[8,10])
 static(c,INPUT,'getInstance',(INPUT,),[],0);c.const(1,0)
 call(c,INPUT,'injectInputEvent',(Z,EVENT,I),[0,8,1],2)
 call(c,MOTION,'recycle',(V,),[8]);ret(c,2)
-key=(I,I,I,I)
+# Active Android uptime and SOURCE_KEYBOARD are required. The two-argument
+# constructor has eventTime=0 and the dispatcher can discard it as stale.
+key=(I,I,I,I,I)
 c=dex.define('key',key)
-c.typ(0x22,3,KEY);c.invoke('direct',KEY,'<init>',(V,I,I),[3,14,15]);inject(c,3,13)
+static(c,'Landroid/os/SystemClock;','uptimeMillis',(J,),[],1)
+c.mv(3,1,4);c.mv(5,13,1);c.mv(6,14,1);c.const(7,0);c.mv(8,15,1)
+c.const(9,-1);c.const(10,0);c.const(11,0);c.mv(13,12,1);c.const(12,0x101)
+c.typ(0x22,0,KEY);c.invoke('direct',KEY,'<init>',(V,J,J,I,I,I,I,I,I,I,I),range(13))
+c.mv(3,0);inject(c,3,13)
+
+# One bounded UTF-8 commit on this display. Never read the host clipboard
+# from Android. Consume the whole payload before touching the binder.
+clip='Landroid/content/ClipData;';seq='Ljava/lang/CharSequence;'
+binder='Landroid/os/IBinder;';api='Landroid/content/IClipboard;'
+paste=(I,FILE,I,I,I)
+c=dex.define('paste',paste)
+c.branch(0x3d,14,'bad');c.const(0,65536);c.branch(0x36,14,'bad',0)
+c.typ(0x23,0|14<<4,'[B');call(c,FILE,'readFully',(V,'[B'),[12,0])
+c.label('clip')
+c.typ(0x22,1,S);c.string(2,'UTF-8');c.invoke('direct',S,'<init>',(V,'[B',S),[1,0,2])
+c.string(2,'VioDroid');static(c,clip,'newPlainText',(clip,seq,seq),[2,1],1)
+c.string(2,'clipboard');static(c,'Landroid/os/ServiceManager;','getService',(binder,S),[2],0)
+static(c,'Landroid/content/IClipboard$Stub;','asInterface',(api,binder),[0],0)
+c.string(2,'com.android.shell');c.const(3,0);c.const(4,0)
+c.invoke('interface',api,'setPrimaryClip',(V,clip,S,S,I),[0,1,2,3,4])
+c.const(0,0);c.const(1,279);c.const(2,0)
+c.branch(0x38,15,'press');c.const(1,50);c.const(2,0x1000)
+c.label('press');static(c,D,'key',key,[13,0,1,2],3)
+c.const(0,1);static(c,D,'key',key,[13,0,1,2],4)
+c.label('end');c.branch(0x38,3,'bad');ret(c,4)
+c.label('bad');c.const(0,0);ret(c,0)
+c.label('failed');c.emit(0x010d);c.const(0,-1);ret(c,0)
+c.protect('clip','end',[(THROW,'failed')])
 
 # handle(port, manager, displays, readers, buffers, downTimes)
 handler=(V,FILE,DM,'['+VD,'['+R,'[[B','[J')
@@ -237,13 +267,14 @@ for n in range(5):call(c,FILE,'readInt',(I,),[10],n)
 c.branch(0x3a,1,'bad');c.const(5,3);c.branch(0x35,1,'bad',5)
 c.const(5,1);c.branch(0x32,0,'configure',5)
 c.array(0x46,6,12,1);c.branch(0x38,6,'bad');get_id(c,6,7)
-for op,label in [(2,'frame'),(3,'touch'),(4,'key'),(5,'close')]:
+for op,label in [(2,'frame'),(3,'touch'),(4,'key'),(5,'close'),(6,'paste')]:
     c.const(5,op);c.branch(0x32,0,label,5)
 c.label('bad');reply(c,10,-1)
 c.label('frame');c.array(0x46,8,13,1);c.branch(0x39,2,'surface')
 static(c,D,'frame',frame,[10,8,14,1]);ret(c)
 c.label('surface');static(c,D,'surfaceFrame',surface_frame,[10,8,14,1,2]);ret(c)
-c.label('key');static(c,D,'key',key,[7,2,3],0);send(c,10,0);ret(c)
+c.label('paste');static(c,D,'paste',paste,[10,7,2,3],0);send(c,10,0);ret(c)
+c.label('key');static(c,D,'key',key,[7,2,3,4],0);send(c,10,0);ret(c)
 c.label('close');call(c,VD,'release',(V,),[6]);c.array(0x46,8,13,1);call(c,R,'close',(V,),[8])
 c.const(5,0)
 for arr in [12,13,14]:c.array(0x4d,5,arr,1)
@@ -270,7 +301,7 @@ c.const(6,3)
 for dest,typ in [(2,'['+VD),(3,'['+R),(4,'[[B'),(5,'[J')]:c.typ(0x23,dest|6<<4,typ)
 # The host must wait for the port to reopen before sending any binary commands.
 # Wire v1: version, number of independently addressable slots, RGBA+touch+key+recoverable frame errors.
-for value in (0x56443130,3,63):
+for value in (0x56443130,3,127):
     c.const(6,value);send(c,0,6)
 c.label('next');static(c,D,'handle',handler,range(6));c.branch(0x29,0,'next')
 if __name__=='__main__':

@@ -102,7 +102,7 @@ sealed class Setup:PanelWindow {
         var files=new[]{session.SavedIso,session.BaseImage,session.SavedIso+".original",Path.Combine(installed,"data","images",Session.Iso),Path.Combine(violet,"images",Session.Iso),Path.Combine(violet,"data","images",Session.Iso)};
         PathField(iso,files.FirstOrDefault(File.Exists));
         net.IsChecked=session.Online;
-        var content=Stack(Text("VioDroid OS 1.0 R4",24,Ink,true),
+        var content=Stack(Text("VioDroid OS 1.0 R5",24,Ink,true),
             Gap(Text("升级独立显示服务，保留应用和数据盘。可直接使用原镜像，升级前请预留 2.3 GiB 空间。",14,Muted),8),
             Gap(Box(Stack(Field("Android 13  ·  Bliss OS 16.9.7 或 VioDroid OS 0.5 / 1.0",iso,"Android 13 镜像|*.iso"),
             Gap(Field("QEMU  ·  请选择可信安装目录内的程序",qemu,"QEMU x64|qemu-system-x86_64.exe"),18))),18),

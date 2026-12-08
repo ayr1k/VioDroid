@@ -17,9 +17,15 @@ static partial class Checks {
         readonly bool metadata;
         internal Peer(int flags=7){metadata=(flags&16)!=0;Send(0x56443130);Send(3);Send(flags);Position=0;}
         internal Queue<string> Replay;
-        internal int Rear;
+        internal int Rear,TextSlot,PendingBytes,Shortcut;
+        internal string Pasted;
         internal void Send(int n){for(int j=3;j>=0;j--)base.WriteByte((byte)(n>>(8*j)));}
         public override void Write(byte[] buf,int offset,int count){
+            if(PendingBytes>0){
+                if(count!=PendingBytes)throw new IOException("unexpected payload");
+                Pasted=new UTF8Encoding(false,true).GetString(buf,offset,count);
+                PendingBytes=0;Send(Refuse?-1:1);Position=0;return;
+            }
             if(count!=20)throw new Exception("wrong request");
             using(var input=new MemoryStream(buf,offset,count)){
                 int cmd=DisplayBus.ReadInt(input),slot=DisplayBus.ReadInt(input);
@@ -45,6 +51,7 @@ static partial class Checks {
                         bytes[start]=(byte)(35+slot);bytes[start+1]=44;bytes[start+2]=55;bytes[start+3]=255;
                     }else Send(0);
                 }else if(cmd==3||cmd==4){Inputs[slot]++;Rear=c;Send(Refuse?0:1);}
+                else if(cmd==6){TextSlot=slot;PendingBytes=a;Shortcut=b;}
                 else if(cmd==5){Width[slot]=0;Send(1);}
                 else throw new Exception("unknown packet");
                 Position=0;
@@ -400,7 +407,36 @@ static partial class Checks {
             }
         }finally{if(File.Exists(path))File.Delete(path);}
     }
+    static void TextChecks(){
+        var peer=new Peer(127);
+        using(var bus=new DisplayBus(t=>peer)){
+            var a=bus.Open("VD5",pkg,"phone");
+            var b=bus.Open("VD5","org.example.other","phone");
+            bus.Input(a,true,0,29,AppWindow.Meta(System.Windows.Input.ModifierKeys.Shift,true));
+            Verify(peer.Rear==0x100001,"keyboard wire preserves shift and caps lock");
+            bus.Paste(b,"中文测试 🌸\r\nHello",true);
+            Verify(peer.TextSlot==1&&peer.Pasted=="中文测试 🌸\nHello"&&peer.Shortcut==1,"Ctrl+V UTF-8 on the second display");
+            bus.Paste(a,"混合IME 123",false);
+            Verify(peer.TextSlot==0&&peer.Pasted=="混合IME 123"&&peer.Shortcut==0,"IME commit uses the originating slot");
+            bus.Paste(a,new string('x',65536),false);
+            Verify(peer.Pasted.Length==65536,"64 KiB text boundary");
+            Reject(()=>bus.Paste(b,new string('界',21846),true),"reject oversized UTF-8");
+            Reject(()=>bus.Paste(b,"abc\0",true),"reject embedded NUL");
+            peer.Refuse=true;Reject(()=>bus.Paste(b,"err",true),"binder rejection surfaces");
+            peer.Refuse=false;bus.Close(a);
+            Reject(()=>bus.Paste(a,"stale",true),"retired display cannot receive text");
+            bus.Paste(b,"ok",false);Verify(peer.Pasted=="ok"&&peer.TextSlot==1,"next paste survives another display closing");
+        }
+        using(var bus=new DisplayBus(t=>new Peer(63))){
+            var old=bus.Open("VD4",pkg,"phone");
+            Reject(()=>bus.Paste(old,"old",true),"R4 cannot receive variable size text packets");
+        }
+        var ctrl=System.Windows.Input.ModifierKeys.Control;var shift=System.Windows.Input.ModifierKeys.Shift;
+        Verify(AppWindow.PasteGesture(System.Windows.Input.Key.V,ctrl)&&AppWindow.PasteGesture(System.Windows.Input.Key.V,ctrl|shift)
+            &&AppWindow.PasteGesture(System.Windows.Input.Key.Insert,shift)&&!AppWindow.PasteGesture(System.Windows.Input.Key.V,shift),"only explicit paste gestures");
+    }
     static void FeaturesCheck(){
+        TextChecks();
         string value=null;bool suspended=false;
         var r=new Session((op,input)=>{
             var a=M(input);

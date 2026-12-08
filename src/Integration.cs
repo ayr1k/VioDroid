@@ -52,6 +52,10 @@ sealed partial class Session {
     }
     internal void SendText(string value){
         if(!Options.Clipboard)throw new IOException("请在环境设置中启用文本互通。");
+        WriteClipboard(value);
+    }
+    internal void PastePrimary(){Exec("input -d 0 keyevent 279");}
+    internal void WriteClipboard(string value){
         if(string.IsNullOrEmpty(value)||value.Contains('\0')||Encoding.UTF8.GetByteCount(value)>3072)throw new IOException("一次最多发送 3072 字节非空文本。");
         var r=call("android_clipboard_set",new{name,text=value,if_disk_id=Disk});
         if(r.S("written")!="True")throw new IOException("Android 没有确认写入。");

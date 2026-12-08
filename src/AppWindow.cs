@@ -37,7 +37,16 @@ sealed class AppWindow:PanelWindow {
     readonly DispatcherTimer notice=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
     readonly TextBlock message=Text("",13,White);
     readonly HashSet<int> keys=new HashSet<int>();
-    readonly LinkedList<int[]> events=new LinkedList<int[]>();
+    sealed class PendingInput {
+        internal int Action,X,Y;
+        internal bool Key,CtrlV;
+        internal string Text;
+    }
+    readonly LinkedList<PendingInput> events=new LinkedList<PendingInput>();
+    readonly TextBox ime=new TextBox{Width=1,Height=1,Opacity=0,IsHitTestVisible=false,IsUndoEnabled=false,
+        HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,FocusVisualStyle=null};
+    bool composing;
+    int focusEpoch;
     DisplayBus.Slot slot;
     WriteableBitmap bitmap;
     bool stopped,painting,rescale,draining,drag,blocked;
@@ -72,14 +81,14 @@ sealed class AppWindow:PanelWindow {
         var toast=Gap(Box(message,"#DC282033",10,8),12,12,12,14);
         toast.IsHitTestVisible=false;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Visibility=Visibility.Collapsed;
         notice.Tick+=(s,e)=>{notice.Stop();toast.Visibility=Visibility.Collapsed;};
-        viewport.Children.Add(image);viewport.Children.Add(curtain);viewport.Children.Add(toast);Content=viewport;
+        viewport.Children.Add(ime);viewport.Children.Add(image);viewport.Children.Add(curtain);viewport.Children.Add(toast);Content=viewport;
         SourceInitialized+=(s,e)=>TaskIdentity.Assign(this,Package);
         Closed+=(s,e)=>{
             Release();stopped=true;render.Stop();notice.Stop();resizing.Stop();events.Clear();image.Source=bitmap=null;
             var old=slot;slot=null;if(old!=null)host.ReleaseDisplay(old);
         };
-        Deactivated+=(s,e)=>Release();
-        Activated+=(s,e)=>viewport.Focus();
+        Deactivated+=(s,e)=>{focusEpoch++;composing=false;Release();};
+        Activated+=(s,e)=>ime.Focus();
         StateChanged+=(s,e)=>{
             if(WindowState==WindowState.Minimized){render.Stop();Release();resizing.Stop();}
             else if(Attached&&!noVideo){firstFrame.Restart();render.Start();Schedule();}
@@ -89,7 +98,7 @@ sealed class AppWindow:PanelWindow {
         render.Tick+=(s,e)=>PaintFrame();
         viewport.MouseLeftButtonDown+=(s,e)=>{
             if(!Streaming)return;
-            viewport.Focus();
+            ime.Focus();
             if(PointEvent(0,e.GetPosition(viewport))){drag=true;viewport.CaptureMouse();e.Handled=true;}
         };
         viewport.MouseMove+=(s,e)=>{if(drag)PointEvent(2,e.GetPosition(viewport));};
@@ -106,13 +115,20 @@ sealed class AppWindow:PanelWindow {
             }
         };
         PreviewKeyDown+=Down;
-        PreviewKeyUp+=(s,e)=>{int k=Code(e.Key);if(keys.Remove(k)){Queue(true,1,k,0);e.Handled=true;}};
-        InputMethod.SetIsInputMethodEnabled(viewport,true);
+        PreviewKeyUp+=(s,e)=>{int k=Code(e.Key);if(keys.Remove(k)){Queue(true,1,k,Meta(Keyboard.Modifiers,Keyboard.IsKeyToggled(Key.CapsLock)));e.Handled=true;}};
+        InputMethod.SetIsInputMethodEnabled(ime,true);
+        TextCompositionManager.AddPreviewTextInputStartHandler(ime,(s,e)=>composing=true);
         PreviewTextInput+=(s,e)=>{
-            if(e.Text.Length>0&&e.Text.Any(c=>c>127)&&Streaming){
-                e.Handled=true;if(session.Options.Clipboard)Paste(e.Text);else Hint("如需中文输入，请在环境设置中开启文本互通。");
-            }
+            composing=false;
+            if(!Streaming||!ime.IsKeyboardFocusWithin||string.IsNullOrEmpty(e.Text))return;
+            e.Handled=true;
+            if(e.Text.Any(c=>!char.IsControl(c)))Paste(e.Text,false);
+            ime.Clear();
         };
+        // Never let the invisible editor handle clipboard commands itself.
+        CommandManager.AddPreviewExecutedHandler(ime,(s,e)=>{
+            if(e.Command==ApplicationCommands.Paste||e.Command==ApplicationCommands.Copy||e.Command==ApplicationCommands.Cut)e.Handled=true;
+        });
         AllowDrop=session.Options.Drop;
         Drop+=DropFile;
     }
@@ -125,31 +141,47 @@ sealed class AppWindow:PanelWindow {
         if(MessageBox.Show(this,"将文件复制到 Android 共享下载目录？\n"+System.IO.Path.GetFileName(paths[0]),"文件互通",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
         try{string path="";await host.Work(()=>path=session.Push(paths[0]));Hint("已复制到 "+path);}catch(Exception ex){Hint(ex.Message);}
     }
+    internal static bool PasteGesture(Key key,ModifierKeys mod){
+        return key==Key.V&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))||
+            key==Key.Insert&&mod==ModifierKeys.Shift;
+    }
+    internal static int Meta(ModifierKeys mod,bool caps){
+        return ((mod&ModifierKeys.Control)!=0?0x1000:0)|((mod&ModifierKeys.Shift)!=0?1:0)|(caps?0x100000:0);
+    }
     void Down(object sender,KeyEventArgs e){
-        if(!Streaming)return;
+        if(!Streaming||!ime.IsKeyboardFocusWithin)return;
         var mod=Keyboard.Modifiers;
-        if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&(e.Key==Key.V||e.Key==Key.C)){
+        if(PasteGesture(e.Key,mod)){
             e.Handled=true;if(e.IsRepeat)return;
-            if(!session.Options.Clipboard){Hint("文本互通未启用。");return;}
-            if(e.Key==Key.C)Copy();else try{Paste(Clipboard.GetText());}catch(Exception ex){Hint(ex.Message);}
+            try{
+                if(!host.CanSendText(this))return;
+                Paste(Clipboard.GetText(),e.Key==Key.V&&mod==ModifierKeys.Control);
+            }catch(Exception ex){Hint(ex.Message);}
             return;
         }
+        if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.C){
+            e.Handled=true;if(!e.IsRepeat)Copy();return;
+        }
         if((mod&ModifierKeys.Alt)!=0||e.Key==Key.ImeProcessed||e.Key==Key.System)return;
+        if(composing){if(e.Key==Key.Escape)composing=false;return;}
         int code=Code(e.Key);if(code==0)return;
-        e.Handled=true;if(keys.Add(code))Queue(true,0,code,0);
+        e.Handled=true;
+        bool first=keys.Add(code);
+        if(first||e.IsRepeat)Queue(true,0,code,Meta(mod,Keyboard.IsKeyToggled(Key.CapsLock)));
     }
     async void Copy(){
         try{string text=null;await host.Work(()=>text=session.ReceiveText());if(string.IsNullOrEmpty(text))Hint("Android 剪贴板为空。");else{Clipboard.SetText(text);Hint("已复制 Android 剪贴板文本。");}}
         catch(Exception e){Hint(e.Message);}
     }
-    async void Paste(string text){
-        try{
-            var destination=slot;
-            await host.SendText(destination,text);
-        }catch(Exception e){Hint(e.Message);}
+    void Paste(string text,bool ctrlV){
+        if(string.IsNullOrEmpty(text)){Hint("Windows 剪贴板中没有文本。");return;}
+        if(!Streaming||!host.CanSendText(this)||!Streaming||!IsActive)return;
+        int epoch=focusEpoch;
+        Queue(false,0,epoch,0,text,ctrlV);
     }
     static int Code(Key k){
         if(k>=Key.A&&k<=Key.Z)return 29+(k-Key.A);
+        if(k>=Key.NumPad0&&k<=Key.NumPad9)return 7+(k-Key.NumPad0);
         if(k>=Key.D0&&k<=Key.D9)return 7+(k-Key.D0);
         switch(k){
             case Key.Escape:return 4;case Key.Return:return 66;case Key.Space:return 62;case Key.Tab:return 61;
@@ -173,25 +205,28 @@ sealed class AppWindow:PanelWindow {
         lastX=x*(slot.Width-1)/32767;lastY=y*(slot.Height-1)/32767;
         Queue(false,action,lastX,lastY);return true;
     }
-    async void Queue(bool key,int action,int x,int y){
+    async void Queue(bool key,int action,int x,int y,string text=null,bool ctrlV=false){
         if(stopped||!Attached||blocked)return;
-        if(!key&&action==2&&events.Count>0&&events.Last.Value[1]==2)events.RemoveLast();
+        if(!key&&action==2&&events.Count>0&&events.Last.Value.Action==2)events.RemoveLast();
         if(unchanged>=5){unchanged=0;render.Interval=TimeSpan.FromMilliseconds(17);}
-        events.AddLast(new[]{key?1:0,action,x,y});
+        events.AddLast(new PendingInput{Key=key,Action=action,X=x,Y=y,Text=text,CtrlV=ctrlV});
         if(draining)return;
         draining=true;
         try{
             while(!stopped&&events.Count>0){
-                int[] a=events.First.Value;events.RemoveFirst();var dest=slot;
-                await Task.Run(()=>bus.Input(dest,a[0]==1,a[1],a[2],a[3]));
+                var a=events.First.Value;events.RemoveFirst();var dest=slot;
+                if(a.Text!=null){
+                    if(a.X==focusEpoch&&Streaming&&IsActive)
+                        await Task.Run(()=>bus.Paste(dest,a.Text,a.CtrlV));
+                }else await Task.Run(()=>bus.Input(dest,a.Key,a.Action,a.X,a.Y));
             }
         }catch(Exception e){if(!stopped){events.Clear();Hint(e.Message);}}
         finally{draining=false;}
     }
-    internal void BringBack(){if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();viewport.Focus();Schedule();}
+    internal void BringBack(){if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();ime.Focus();Schedule();}
     internal void Connect(DisplayBus.Slot port){
         if(stopped){host.ReleaseDisplay(port);return;}
-        slot=port;started.Restart();firstFrame.Restart();viewport.Focus();if(WindowState!=WindowState.Minimized)render.Start();Schedule();
+        slot=port;started.Restart();firstFrame.Restart();ime.Focus();if(WindowState!=WindowState.Minimized)render.Start();Schedule();
     }
     void Schedule(){if(Attached&&!stopped){resizing.Stop();resizing.Start();}}
     internal static bool Allowed(string current,string requested){
@@ -222,7 +257,7 @@ sealed class AppWindow:PanelWindow {
         noVideo=false;image.Source=bitmap=null;
         if(misses<2)misses=2;
         Observe(ScreenState.Owned);
-        viewport.Focus();render.Start();
+        ime.Focus();render.Start();
     }
     internal void Observe(ScreenState state,string evidence=null){
         if(!Attached||stopped||Recovering||noVideo)return;

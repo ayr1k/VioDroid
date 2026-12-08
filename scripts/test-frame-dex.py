@@ -30,7 +30,7 @@ def load_dex(path,legacy=False):
     counts=[]
     for i in range(4):
         n,p=uleb(p);counts.append(n)
-    assert counts==[0,0,8 if old else 9,0]
+    assert counts==[0,0,8 if old else 10,0]
     index=0;code_items={}
     for _ in range(counts[2]):
         diff,p=uleb(p);index+=diff
@@ -249,6 +249,62 @@ for status in range(1,6):
 assert run(pixels,'copySurfaceInto','LinkageError',surface=2)==(pack('>iii',-30,-28,0),1)
 assert run(pixels,'copySurfaceInto',surface=2)==(pack('>iii',-30,-27,0),1)
 print('PASS encoded Surface path: new and static frames, idle, all 5 platform statuses, exception cleanup')
+
+def keyboard(name,args,wire,events):
+    # Interpret key and paste directly from the shipped DEX. Mock the Android
+    # APIs, but use their actual argument layout and the packet's UTF-8 bytes.
+    w=instructions(name);r=[None]*16;r[16-len(args):]=args;pc=0;result=None
+    for _ in range(120):
+        word=w[pc];op=word&255;reg=word>>8;a=reg&15;b=reg>>4
+        if op==0x0f:return r[reg]
+        if op in (1,4,7):
+            r[a]=r[b]
+            if op==4:r[a+1]=r[b+1]
+        elif op in (10,11,12):r[reg]=result
+        elif op==0x13:r[reg]=w[pc+1]-(65536 if w[pc+1]>=32768 else 0);pc+=1
+        elif op==0x14:r[reg]=w[pc+1]+65536*w[pc+2];pc+=2
+        elif op==0x1a:r[reg]=strings[w[pc+1]];pc+=1
+        elif op==0x22:r[reg]={};pc+=1
+        elif op==0x23:r[a]=bytearray(r[b]);pc+=1
+        elif op in (0x3d,0x36,0x38):
+            take=r[reg]<=0 if op==0x3d else r[a]>r[b] if op==0x36 else not r[reg]
+            if take:pc+=w[pc+1];continue
+            pc+=1
+        elif op in (0x6e,0x70,0x71,0x72,0x76):
+            method=methods[w[pc+1]];packed=w[pc+2];pc+=2
+            regs=range(packed,packed+reg) if op==0x76 else ([(packed>>(4*i))&15 for i in range(4)]+[a])[:b]
+            v=[r[i] for i in regs]
+            if method=='uptimeMillis':result=984321
+            elif method=='<init>':
+                if len(v)==13:
+                    assert v[1]==v[3]==984321 and v[7]==0 and v[9:]==[-1,0,0,257]
+                    v[0].update(action=v[5],code=v[6],meta=v[8])
+                else:v[0]['value']=v[1].decode(v[2])
+            elif method=='setDisplayId':v[0]['display']=v[1]
+            elif method=='getInstance':result='manager'
+            elif method=='injectInputEvent':
+                assert v[0]=='manager' and v[2]==2
+                events.append(v[1]);result=1
+            elif method=='readFully':assert v[0]=='port' and len(v[1])==len(wire);v[1][:]=wire
+            elif method=='newPlainText':result=v[1]['value']
+            elif method in ('getService','asInterface'):result='clipboard'
+            elif method=='setPrimaryClip':
+                assert op==0x72 and v==['clipboard',wire.decode(),'com.android.shell',0,0]
+            elif method=='key':result=keyboard('key',v,wire,events)
+            else:raise AssertionError(method)
+        else:raise AssertionError((pc,op))
+        pc+=1
+    raise AssertionError('missing return')
+
+for ctrl,code,meta in [(0,279,0),(1,50,4096)]:
+    text='中文输入 🌸\\nHello'.encode()
+    events=[]
+    assert keyboard('paste',['port',19,len(text),ctrl],text,events)==1
+    assert events==[dict(action=k,code=code,meta=meta,display=19) for k in [0,1]]
+for n in (0,65537):assert keyboard('paste',['port',19,n,0],b'',[])==0
+events=[]
+assert keyboard('key',[18,0,29,1],b'',events)==1 and events==[dict(action=0,code=29,meta=1,display=18)]
+print('PASS shipped DEX keyboard timestamps, source, shift, clipboard Unicode, two paste gestures, display targeting and payload limits')
 
 args=argparse.ArgumentParser()
 args.add_argument('--fixtures',type=Path)

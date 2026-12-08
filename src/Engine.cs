@@ -224,7 +224,7 @@ sealed partial class Session {
         Refresh();
         if(Disk==""||Disk!=expected)throw new IOException("原运行环境不可用，请在 VioDroid 里重新配置。");
         if(File.Exists(Pending))throw new IOException("需要恢复未完成的升级，请重新打开管理器。");
-        if(!IsOS)throw new IOException("请先停止旧环境，进入环境设置生成 VioDroid OS 1.0 R4。原数据盘将保留。");
+        if(!IsOS)throw new IOException("请先停止旧环境，进入环境设置生成 VioDroid OS 1.0 R5。原数据盘将保留。");
         if(Paused)Pause(false);
         if(Ready)return;
         if(Birth==""){

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 // This is explicitly the whole VM screen, never presented as an isolated app.
@@ -16,6 +17,8 @@ sealed class CompatibilityWindow:PanelWindow {
     readonly Button auto;
     PrimaryDisplay info=new PrimaryDisplay(-1,false);
     bool sampling,manual;
+    int focusVersion;
+    readonly System.Threading.SemaphoreSlim pasteGate=new System.Threading.SemaphoreSlim(1);
     int turns=-1;
     Viewer viewer;
     internal bool Failed {get;private set;}
@@ -37,7 +40,31 @@ sealed class CompatibilityWindow:PanelWindow {
         DockPanel.SetDock(banner,Dock.Top);layout.Children.Add(banner);
         layout.Children.Add(Box(surface,"#111321",0,0));Content=layout;
         Closed+=(s,e)=>{poll.Stop();if(viewer!=null)viewer.Dispose();viewer=null;surface.Source=null;};
-        Deactivated+=(s,e)=>{if(viewer!=null)viewer.ReleaseInput();};
+        Deactivated+=(s,e)=>{System.Threading.Interlocked.Increment(ref focusVersion);if(viewer!=null)viewer.ReleaseInput();};
+        Closed+=(s,e)=>System.Threading.Interlocked.Increment(ref focusVersion);
+        InputMethod.SetIsInputMethodEnabled(surface,true);
+        PreviewKeyDown+=(s,e)=>{
+            if(!surface.IsKeyboardFocused||viewer==null||Failed||!AppWindow.PasteGesture(e.Key,Keyboard.Modifiers))return;
+            e.Handled=true;
+            if(!e.IsRepeat)Commit(null);
+        };
+        PreviewTextInput+=(s,e)=>{
+            if(!surface.IsKeyboardFocused||viewer==null||Failed||string.IsNullOrEmpty(e.Text)||char.IsControl(e.Text[0]))return;
+            e.Handled=true;Commit(e.Text);
+        };
+    }
+    async void Commit(string value){
+        try{
+            if(!host.CanSendText(this)||!IsActive||viewer==null)return;
+            int epoch=focusVersion;
+            string text=value??Clipboard.GetText();
+            if(string.IsNullOrEmpty(text))throw new IOException("Windows 剪贴板中没有文本。");
+            await pasteGate.WaitAsync();
+            try{
+                if(epoch==focusVersion&&IsActive&&!Failed)
+                    await host.PastePrimary(text.Replace("\r\n","\n"),()=>System.Threading.Volatile.Read(ref focusVersion)==epoch);
+            }finally{pasteGate.Release();}
+        }catch(Exception e){status.Text=e.Message;}
     }
     void Apply(int next){
         if(viewer==null||next<0)return;

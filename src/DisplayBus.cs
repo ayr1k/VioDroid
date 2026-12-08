@@ -49,7 +49,7 @@ sealed class DisplayBus:IDisposable {
     readonly object sync=new object();
     readonly Slot[] slots=new Slot[3];
     readonly Func<string,Stream> connect;
-    Stream link;string monitor;bool recoverable,hardwareCap,surfaceCap;
+    Stream link;string monitor;bool recoverable,hardwareCap,surfaceCap,textCap;
     internal DisplayBus(Func<string,Stream> open=null){connect=open??Connect;}
     static Stream Connect(string monitor){
         Guid guid;
@@ -99,7 +99,7 @@ sealed class DisplayBus:IDisposable {
                     if(ReadInt(link)!=0x56443130||ReadInt(link)!=slots.Length)throw new IOException("VioDroid OS 显示服务版本不匹配。");
                     int caps=ReadInt(link);
                     if((caps&7)!=7)throw new IOException("VioDroid OS 显示服务版本不匹配。");
-                    recoverable=(caps&8)!=0;hardwareCap=recoverable&&(caps&16)!=0;surfaceCap=hardwareCap&&(caps&32)!=0;
+                    textCap=(caps&64)!=0;recoverable=(caps&8)!=0;hardwareCap=recoverable&&(caps&16)!=0;surfaceCap=hardwareCap&&(caps&32)!=0;
                 }
                 var item=new Slot{Number=slot,Package=package};slots[slot]=item;
                 try{Configure(item,preset);return item;}
@@ -250,6 +250,27 @@ sealed class DisplayBus:IDisposable {
                 uint word=pixel[i];
                 pixel[i]=0xff000000|(word&0xff00)|((word&255)<<16)|((word>>16)&255);
             }
+        }
+    }
+    internal static byte[] EncodeText(string value){
+        if(string.IsNullOrEmpty(value)||value.IndexOf('\0')>=0||value.Length>65536)throw new IOException("请输入非空文本，最多 64 KiB。");
+        byte[] data=new UTF8Encoding(false,true).GetBytes(value.Replace("\r\n","\n").Replace('\r','\n'));
+        if(data.Length>65536)throw new IOException("文本超过 64 KiB，请分段粘贴。");
+        return data;
+    }
+    internal void Paste(Slot slot,string value,bool ctrlV){
+        byte[] data=EncodeText(value);
+        lock(sync){
+            Verify(slot);
+            if(!textCap)throw new IOException("请先升级到 VioDroid OS 1.0 R5。");
+            byte[] header=new byte[20];
+            Put(header,0,6);Put(header,4,slot.Number);Put(header,8,data.Length);Put(header,12,ctrlV?1:0);
+            int result;
+            try{
+                link.Write(header,0,20);link.Write(data,0,data.Length);
+                result=ReadInt(link);
+            }catch(IOException){Reset();throw;}
+            if(result!=1)throw new IOException(result<0?"Android 无法写入剪贴板。":"Android 拒绝了粘贴，请先点击输入框。");
         }
     }
     internal void Input(Slot slot,bool key,int action,int x,int y){

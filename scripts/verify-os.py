@@ -49,7 +49,7 @@ assert (size,header,endian)==(len(dex),112,0x12345678)
 count=struct.unpack_from('<I',dex,mp)[0]
 items=list(struct.iter_unpack('<HHII',dex[mp+4:]))
 assert len(items)==count and [v[3] for v in items]==sorted(v[3] for v in items)
-assert {v[0]:v[2] for v in items}[0x2001]==9
-for name in ['createVirtualDisplay','acquireLatestImage','isValid','copySurfaceInto','surfaceFrame','wrapHardwareBuffer','copyPixelsToBuffer','getHardwareBuffer','injectInputEvent','setDisplayId','org/viodroid/Display']:
+assert {v[0]:v[2] for v in items}[0x2001]==10
+for name in ['createVirtualDisplay','acquireLatestImage','isValid','copySurfaceInto','surfaceFrame','wrapHardwareBuffer','copyPixelsToBuffer','getHardwareBuffer','injectInputEvent','setDisplayId','uptimeMillis','setPrimaryClip','readFully','paste','org/viodroid/Display']:
     assert name.encode() in dex
 print('Verified reproducible DEX, header, maps and checksums. Runtime boot and ART execution remain untested.')
